@@ -9,29 +9,58 @@ const server = http.createServer(app);
 const io = new Server(server);
 
 const PORT = process.env.PORT || 3000;
+const HEALTH_CHECK_INTERVAL_MS = 15 * 60 * 1000; // Re-check every 15 minutes
+const STREAM_TIMEOUT_MS = 4000;
+const HEALTH_CHECK_BATCH_SIZE = 15;
 
 // Official iptv-org playlists
 const PLAYLISTS = {
-  in: { name: "India", url: "https://iptv-org.github.io/iptv/countries/in.m3u", limit: 250 },
-  global: { name: "Global (Top 200)", url: "https://iptv-org.github.io/iptv/index.m3u", limit: 200 },
-  us: { name: "USA", url: "https://iptv-org.github.io/iptv/countries/us.m3u", limit: 200 },
-  uk: { name: "UK", url: "https://iptv-org.github.io/iptv/countries/uk.m3u", limit: 150 },
-  jp: { name: "Japan", url: "https://iptv-org.github.io/iptv/countries/jp.m3u", limit: 150 },
+  in: {
+    name: "India",
+    url: "https://iptv-org.github.io/iptv/countries/in.m3u",
+    limit: 250,
+  },
+  global: {
+    name: "Global (Top 200)",
+    url: "https://iptv-org.github.io/iptv/index.m3u",
+    limit: 200,
+  },
+  us: {
+    name: "USA",
+    url: "https://iptv-org.github.io/iptv/countries/us.m3u",
+    limit: 200,
+  },
+  uk: {
+    name: "UK",
+    url: "https://iptv-org.github.io/iptv/countries/uk.m3u",
+    limit: 150,
+  },
+  jp: {
+    name: "Japan",
+    url: "https://iptv-org.github.io/iptv/countries/jp.m3u",
+    limit: 150,
+  },
 };
 
-// In-memory cache: { countryCode: { channels: [...], lastChecked: timestamp, isChecking: bool } }
+// In-memory cache: { countryCode: { channels: [], lastChecked: number, isChecking: boolean } }
 const channelCache = {};
 
-// Active TV pairing rooms: { "4829": tvSocketId }
+// Active TV pairing rooms: Map<roomCode, tvSocketId>
 const tvRooms = new Map();
 
+// --- Static Files & Page Routes ---
 app.use(express.static(path.join(__dirname, "public")));
+
+// "/" automatically serves public/index.html (Home selector)
+app.get("/tv", (req, res) => {
+  res.sendFile(path.join(__dirname, "public", "tv.html"));
+});
 
 app.get("/remote", (req, res) => {
   res.sendFile(path.join(__dirname, "public", "remote.html"));
 });
 
-// Get laptop's local Wi-Fi IP so phone can connect easily
+// --- Utility Functions ---
 function getLocalIP() {
   const interfaces = os.networkInterfaces();
   for (const name of Object.keys(interfaces)) {
@@ -44,9 +73,8 @@ function getLocalIP() {
   return "localhost";
 }
 
-// Parse .m3u playlist text into clean channel objects
-function parseM3U(text, limit) {
-  const lines = text.split(/\r?\n/);
+function parseM3U(m3uText, limit) {
+  const lines = m3uText.split(/\r?\n/);
   const channels = [];
   let current = null;
 
@@ -55,37 +83,41 @@ function parseM3U(text, limit) {
     if (!line) continue;
 
     if (line.startsWith("#EXTINF:")) {
-      const nameMatch = line.split(",").pop()?.trim() || "Unknown Channel";
+      const name = line.split(",").pop()?.trim() || "Unknown Channel";
       const logoMatch = line.match(/tvg-logo="([^"]*)"/);
       const groupMatch = line.match(/group-title="([^"]*)"/);
+      const cleanGroup =
+        groupMatch && groupMatch[1].trim()
+          ? groupMatch[1].split(";")[0].trim()
+          : "General";
 
       current = {
         id: channels.length + 1,
-        name: nameMatch,
+        name,
         logo: logoMatch ? logoMatch[1] : "",
-        group: groupMatch && groupMatch[1].trim()
-            ? groupMatch[1].split(";")[0].trim()
-            : "General",
+        group: cleanGroup,
         url: "",
         status: "checking", // "online" | "offline" | "checking"
       };
     } else if (!line.startsWith("#") && current) {
-      // Only keep playable HLS (.m3u8) streams for browser compatibility
+      // Keep only HTTPS HLS (.m3u8) streams so deployed HTTPS sites avoid mixed-content blocks
       if (line.startsWith("https://") && line.includes(".m3u8")) {
         current.url = line;
         channels.push(current);
       }
       current = null;
+
       if (channels.length >= limit) break;
     }
   }
+
   return channels;
 }
 
-// Test a single stream URL with a fast 4-second timeout
+// Verify stream responds with a valid M3U8 header without downloading large payloads
 async function checkStreamStatus(url) {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 4000);
+  const timer = setTimeout(() => controller.abort(), STREAM_TIMEOUT_MS);
 
   try {
     const res = await fetch(url, {
@@ -93,29 +125,42 @@ async function checkStreamStatus(url) {
       signal: controller.signal,
       headers: { "User-Agent": "Mozilla/5.0" },
     });
-    clearTimeout(timer);
 
-    if (!res.ok) return "offline";
+    if (!res.ok || !res.body) return "offline";
 
-    // Read a tiny snippet to confirm it's actually an M3U8 playlist
-    const text = await res.text();
-    return text.includes("#EXTM3U") ? "online" : "offline";
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let sample = "";
+
+    while (sample.length < 512) {
+      const { done, value } = await reader.read();
+      if (done) break;
+
+      sample += decoder.decode(value, { stream: true });
+      if (sample.includes("#EXTM3U")) {
+        await reader.cancel().catch(() => {});
+        return "online";
+      }
+    }
+
+    await reader.cancel().catch(() => {});
+    return sample.includes("#EXTM3U") ? "online" : "offline";
   } catch {
-    clearTimeout(timer);
     return "offline";
+  } finally {
+    clearTimeout(timer);
   }
 }
 
-// Run parallel health checks in batches of 15 and push live updates to clients
+// Run parallel health checks in batches and push live status updates to connected TVs
 async function runHealthCheck(countryCode) {
   const entry = channelCache[countryCode];
   if (!entry || entry.isChecking) return;
 
   entry.isChecking = true;
-  const BATCH_SIZE = 15;
 
-  for (let i = 0; i < entry.channels.length; i += BATCH_SIZE) {
-    const batch = entry.channels.slice(i, i + BATCH_SIZE);
+  for (let i = 0; i < entry.channels.length; i += HEALTH_CHECK_BATCH_SIZE) {
+    const batch = entry.channels.slice(i, i + HEALTH_CHECK_BATCH_SIZE);
 
     const updates = await Promise.all(
       batch.map(async (channel) => {
@@ -125,21 +170,25 @@ async function runHealthCheck(countryCode) {
       })
     );
 
-    // Push real-time status updates to all connected TVs watching this country
     io.emit("channel-status-batch", { country: countryCode, updates });
   }
 
   entry.lastChecked = Date.now();
   entry.isChecking = false;
-  console.log(`[Health Check Done] ${countryCode.toUpperCase()} (${entry.channels.length} channels)`);
+  console.log(
+    `[Health Check Done] ${countryCode.toUpperCase()} (${entry.channels.length} channels)`
+  );
 }
 
-// Fetch playlist (from cache if available) and trigger background health check
 async function loadCountryPlaylist(countryCode) {
-  const config = PLAYLISTS[countryCode] || PLAYLISTS.in;
+  const config = PLAYLISTS[countryCode];
 
   if (!channelCache[countryCode]) {
     const res = await fetch(config.url);
+    if (!res.ok) {
+      throw new Error(`Playlist request failed with status ${res.status}`);
+    }
+
     const m3uText = await res.text();
     const channels = parseM3U(m3uText, config.limit);
 
@@ -149,26 +198,26 @@ async function loadCountryPlaylist(countryCode) {
       isChecking: false,
     };
 
-    // Start health checking in background immediately
+    // Start background checking immediately without delaying the API response
     runHealthCheck(countryCode);
   }
 
   return channelCache[countryCode].channels;
 }
 
-// API: Return available countries + server LAN IP
+// --- API Routes ---
 app.get("/api/meta", (req, res) => {
   const countries = Object.entries(PLAYLISTS).map(([code, data]) => ({
     code,
     name: data.name,
   }));
+
   res.json({
     countries,
-    remoteUrl: `http://${getLocalIP()}:${PORT}/remote`,
+    remoteUrl: `http://${getLocalIP()}:${PORT}`,
   });
 });
 
-// API: Get channels for selected country
 app.get("/api/channels/:country", async (req, res) => {
   const country = req.params.country.toLowerCase();
   if (!PLAYLISTS[country]) {
@@ -184,15 +233,15 @@ app.get("/api/channels/:country", async (req, res) => {
   }
 });
 
-// Automatically re-check cached playlists every 15 minutes so dead/revived channels update
+// Periodically re-verify cached playlists so revived/dead streams stay updated
 setInterval(() => {
   for (const countryCode of Object.keys(channelCache)) {
     console.log(`[Scheduled Check] Re-verifying ${countryCode}...`);
     runHealthCheck(countryCode);
   }
-}, 15 * 60 * 1000);
+}, HEALTH_CHECK_INTERVAL_MS);
 
-// --- Socket.io Remote Pairing Logic ---
+// --- Socket.io Remote Pairing ---
 function generateRoomCode() {
   let code;
   do {
@@ -202,8 +251,13 @@ function generateRoomCode() {
 }
 
 io.on("connection", (socket) => {
-  // 1. TV creates a 4-digit pairing code
+  // 1. TV generates a 4-digit pairing code
   socket.on("tv-register", () => {
+    if (socket.data.role === "tv" && socket.data.roomCode) {
+      tvRooms.delete(socket.data.roomCode);
+      socket.leave(socket.data.roomCode);
+    }
+
     const code = generateRoomCode();
     tvRooms.set(code, socket.id);
     socket.data.roomCode = code;
@@ -212,11 +266,13 @@ io.on("connection", (socket) => {
     socket.emit("tv-code", { code });
   });
 
-  // 2. Phone remote connects using the 4-digit code
+  // 2. Phone remote joins using the TV's 4-digit code
   socket.on("remote-join", ({ code }) => {
     const cleanCode = String(code || "").trim();
-    if (!tvRooms.has(cleanCode)) {
-      return socket.emit("remote-error", { message: "Invalid code. Check TV screen." });
+    if (!cleanCode || !tvRooms.has(cleanCode)) {
+      return socket.emit("remote-error", {
+        message: "Invalid code. Check TV screen.",
+      });
     }
 
     socket.data.roomCode = cleanCode;
@@ -227,15 +283,21 @@ io.on("connection", (socket) => {
     io.to(tvRooms.get(cleanCode)).emit("tv-remote-status", { connected: true });
   });
 
-  // 3. Forward remote button press to the paired TV
+  // 3. Forward remote button actions to the paired TV
   socket.on("remote-command", ({ code, action }) => {
-    const tvSocketId = tvRooms.get(String(code));
-    if (tvSocketId) {
+    const cleanCode = String(code || "").trim();
+    const tvSocketId = tvRooms.get(cleanCode);
+
+    if (
+      tvSocketId &&
+      socket.data.role === "remote" &&
+      socket.data.roomCode === cleanCode
+    ) {
       io.to(tvSocketId).emit("tv-command", { action });
     }
   });
 
-  // 4. Clean up on disconnect
+  // 4. Clean up rooms on disconnect
   socket.on("disconnect", () => {
     const { roomCode, role } = socket.data;
     if (!roomCode) return;
@@ -253,7 +315,9 @@ io.on("connection", (socket) => {
 });
 
 server.listen(PORT, "0.0.0.0", () => {
-  const ip = getLocalIP();
-  console.log(`\nTV App running at:     http://localhost:${PORT}`);
-  console.log(`Phone Remote URL:      http://${ip}:${PORT}/remote\n`);
+  const localIP = getLocalIP();
+  console.log(`\nHome Page (Local):    http://localhost:${PORT}`);
+  console.log(`Home Page (Phone):    http://${localIP}:${PORT}`);
+  console.log(`Direct TV Page:       http://localhost:${PORT}/tv`);
+  console.log(`Direct Remote Page:   http://${localIP}:${PORT}/remote\n`);
 });

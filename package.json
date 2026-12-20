@@ -1,6 +1,7 @@
 {
   "name": "web-tv-iptv",
   "version": "1.0.0",
+  "description": "Live Web TV player using iptv-org playlists with stream health checks and phone D-pad remote",
   "main": "server.js",
   "engines": {
     "node": ">=18.0.0"

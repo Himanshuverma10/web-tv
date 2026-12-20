@@ -3,618 +3,81 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#09090b" />
   <title>Live Web TV</title>
   <script src="https://cdn.tailwindcss.com"></script>
-  <script src="https://cdn.jsdelivr.net/npm/hls.js@latest"></script>
-  <script src="/socket.io/socket.io.js"></script>
   <style>
-    body { background: #09090b; color: #f4f4f5; overflow: hidden; user-select: none; }
-    .scrollbar-thin::-webkit-scrollbar { width: 6px; }
-    .scrollbar-thin::-webkit-scrollbar-track { background: #18181b; }
-    .scrollbar-thin::-webkit-scrollbar-thumb { background: #3f3f46; border-radius: 3px; }
+    body {
+      background-color: #09090b;
+      color: #f4f4f5;
+      user-select: none;
+    }
   </style>
 </head>
-<body class="h-screen w-screen flex flex-col relative font-sans">
+<body class="min-h-screen flex items-center justify-center p-6 font-sans">
 
-  <!-- Video Stage -->
-  <div id="stage" class="relative flex-1 bg-black flex items-center justify-center overflow-hidden">
-    <video id="tvPlayer" class="w-full h-full object-contain" playsinline autoplay muted></video>
-
-    <!-- Unmute Click Banner -->
-    <div id="unmuteBanner" class="hidden absolute bottom-20 left-1/2 -translate-x-1/2 bg-zinc-900/90 border border-zinc-700 px-5 py-2.5 rounded-full text-sm flex items-center gap-2 cursor-pointer hover:bg-zinc-800 transition z-20">
-      <span>🔇 Click anywhere or press OK to unmute audio</span>
-    </div>
-
-    <!-- Loading Overlay -->
-    <div id="statusOverlay" class="absolute inset-0 flex flex-col items-center justify-center bg-black/80 z-10 text-center px-4">
-      <div class="w-8 h-8 border-2 border-zinc-600 border-t-white rounded-full animate-spin mb-3"></div>
-      <p id="statusText" class="text-zinc-300 text-sm">Loading channels...</p>
-    </div>
-
-    <!-- Top Control Bar -->
-    <header id="topBar" class="absolute top-0 left-0 right-0 p-4 flex flex-wrap items-center justify-between gap-3 bg-gradient-to-b from-black/85 via-black/40 to-transparent z-30">
-      <div class="flex items-center gap-3">
-        <button id="menuBtn" class="bg-zinc-900/90 hover:bg-zinc-800 border border-zinc-700 px-3.5 py-2 rounded-lg text-sm font-medium flex items-center gap-2">
-          <span>☰</span> Menu
-        </button>
-
-        <select id="countrySelect" class="bg-zinc-900/90 border border-zinc-700 text-zinc-100 text-sm rounded-lg px-3 py-2 outline-none cursor-pointer">
-          <option value="in">India</option>
-        </select>
-      </div>
-
-      <div class="flex items-center gap-2">
-        <span id="remoteBadge" class="hidden text-xs bg-emerald-950 text-emerald-300 border border-emerald-800 px-2.5 py-1.5 rounded-lg">
-          Remote Paired
-        </span>
-        <button id="pairBtn" class="bg-zinc-900/90 hover:bg-zinc-800 border border-zinc-700 px-3.5 py-2 rounded-lg text-sm font-medium">
-          Pair Remote
-        </button>
-      </div>
+  <main class="w-full max-w-2xl">
+    <!-- Header -->
+    <header class="text-center mb-10">
+      <h1 class="text-3xl font-semibold tracking-tight text-white">
+        Live Web TV
+      </h1>
+      <p class="text-sm text-zinc-400 mt-2">
+        Choose how you want to use this device
+      </p>
     </header>
 
-    <!-- On-Screen Display (OSD) -->
-    <div id="osd" class="pointer-events-none opacity-0 transition-opacity duration-200 absolute bottom-6 left-6 bg-zinc-950/90 border border-zinc-800 px-4 py-3 rounded-xl z-30 min-w-[220px]">
-      <div id="osdTitle" class="text-sm font-semibold text-white"></div>
-      <div id="osdSub" class="text-xs text-zinc-400 mt-0.5"></div>
-      <div id="volBarWrap" class="hidden mt-2 w-full bg-zinc-800 h-1.5 rounded-full overflow-hidden">
-        <div id="volBar" class="bg-white h-full transition-all duration-150" style="width: 80%"></div>
-      </div>
+    <!-- Mode Selection Cards -->
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+
+      <!-- TV Option -->
+      <a href="/tv"
+         class="group bg-zinc-950 border border-zinc-800 hover:border-zinc-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white rounded-2xl p-7 flex flex-col items-start transition active:scale-[0.98]">
+        <div class="w-12 h-12 rounded-xl bg-zinc-900 border border-zinc-800 group-hover:border-zinc-600 flex items-center justify-center mb-5 transition">
+          <svg class="w-6 h-6 text-zinc-200" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="2" y="4" width="20" height="14" rx="2" />
+            <path d="M8 21h8M12 18v3" />
+          </svg>
+        </div>
+
+        <h2 class="text-lg font-semibold text-white">Open TV</h2>
+        <p class="text-xs text-zinc-400 mt-1.5 leading-relaxed">
+          Stream live channels on this screen with categories, search, and optional remote pairing.
+        </p>
+
+        <span class="mt-5 text-xs font-medium text-zinc-300 group-hover:text-white transition">
+          Launch Player →
+        </span>
+      </a>
+
+      <!-- Remote Option -->
+      <a href="/remote"
+         class="group bg-zinc-950 border border-zinc-800 hover:border-zinc-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white rounded-2xl p-7 flex flex-col items-start transition active:scale-[0.98]">
+        <div class="w-12 h-12 rounded-xl bg-zinc-900 border border-zinc-800 group-hover:border-zinc-600 flex items-center justify-center mb-5 transition">
+          <svg class="w-6 h-6 text-zinc-200" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="7" y="2" width="10" height="20" rx="2.5" />
+            <circle cx="12" cy="9" r="2" />
+            <path d="M10 15h4M10 18h4" />
+          </svg>
+        </div>
+
+        <h2 class="text-lg font-semibold text-white">Open Remote</h2>
+        <p class="text-xs text-zinc-400 mt-1.5 leading-relaxed">
+          Use this phone as a D-pad remote by entering the 4-digit code shown on your TV screen.
+        </p>
+
+        <span class="mt-5 text-xs font-medium text-zinc-300 group-hover:text-white transition">
+          Pair with Code →
+        </span>
+      </a>
+
     </div>
-  </div>
 
-  <!-- Channel & Category Drawer -->
-  <aside id="channelDrawer" class="fixed z-40 bg-zinc-950/95 backdrop-blur border-zinc-800 transition-transform duration-200 flex flex-col
-    bottom-0 left-0 right-0 h-[66vh] border-t translate-y-full
-    md:top-0 md:bottom-0 md:right-auto md:w-80 md:h-full md:border-t-0 md:border-r md:translate-y-0 md:-translate-x-full">
+    <!-- Subtle Footer Hint -->
+    <p class="text-center text-xs text-zinc-500 mt-8">
+      Works with keyboard, mouse, or touch — pairing a phone remote is optional.
+    </p>
+  </main>
 
-    <div class="p-4 border-b border-zinc-800 flex items-center justify-between">
-      <div>
-        <h2 class="font-semibold text-base text-white">TV Guide</h2>
-        <p id="channelStats" class="text-xs text-zinc-400 mt-0.5">Checking streams...</p>
-      </div>
-      <button id="closeDrawerBtn" class="text-zinc-400 hover:text-white px-2 py-1 text-lg">✕</button>
-    </div>
-
-    <!-- Navigation Tabs: All Channels | Categories -->
-    <div class="p-2.5 border-b border-zinc-800 grid grid-cols-2 gap-1.5 bg-zinc-900/50">
-      <button id="tabAll" class="py-2 rounded-lg text-xs font-semibold transition bg-white text-black">
-        All Channels
-      </button>
-      <button id="tabCategories" class="py-2 rounded-lg text-xs font-semibold transition text-zinc-400 hover:text-white">
-        Categories
-      </button>
-    </div>
-
-    <!-- Back Bar (Visible only inside a selected category) -->
-    <div id="categoryBackBar" class="hidden px-3 py-2.5 border-b border-zinc-800 bg-zinc-900/80 flex items-center justify-between">
-      <button id="backToCategoriesBtn" class="text-xs font-medium text-zinc-200 hover:text-white flex items-center gap-1.5">
-        <span>←</span> Back to Categories
-      </button>
-      <span id="activeCategoryTitle" class="text-xs text-zinc-400 truncate max-w-[130px]"></span>
-    </div>
-
-    <!-- Search Bar -->
-    <div class="p-3 border-b border-zinc-800">
-      <input id="searchInput" type="text" placeholder="Search channel..." class="w-full bg-zinc-900 border border-zinc-800 rounded-lg px-3 py-2 text-sm text-white placeholder-zinc-500 outline-none focus:border-zinc-600" />
-    </div>
-
-    <!-- Dynamic List Container -->
-    <div id="channelList" class="flex-1 overflow-y-auto scrollbar-thin p-2 space-y-1"></div>
-  </aside>
-
-  <!-- Pair Remote Modal -->
-  <div id="pairModal" class="hidden fixed inset-0 bg-black/75 z-50 flex items-center justify-center p-4">
-    <div class="bg-zinc-950 border border-zinc-800 rounded-2xl max-w-sm w-full p-6 text-center">
-      <h3 class="text-lg font-semibold text-white">Connect Phone Remote</h3>
-      <p class="text-xs text-zinc-400 mt-2">Open this link on your phone:</p>
-      <div id="remoteUrlBox" class="mt-2 bg-zinc-900 border border-zinc-800 rounded-lg py-2 px-3 text-xs font-mono text-zinc-200 select-all break-all">
-        Loading...
-      </div>
-
-      <p class="text-xs text-zinc-400 mt-4">Enter this 4-digit pairing code:</p>
-      <div id="pairCodeDisplay" class="mt-1 text-4xl font-mono font-bold tracking-[0.25em] text-white">
-        ----
-      </div>
-
-      <p class="text-[11px] text-zinc-500 mt-4">
-        Watching: ▲▼ Channel • ◀▶ Volume<br />
-        Menu: ▲▼ Browse • ◀▶ Switch Tabs / Back • OK Select
-      </p>
-
-      <button id="closePairModal" class="mt-5 w-full bg-zinc-800 hover:bg-zinc-700 text-white text-sm py-2.5 rounded-lg font-medium">
-        Close
-      </button>
-    </div>
-  </div>
-
-  <script>
-    const socket = io();
-    const video = document.getElementById("tvPlayer");
-    const countrySelect = document.getElementById("countrySelect");
-    const channelDrawer = document.getElementById("channelDrawer");
-    const channelListEl = document.getElementById("channelList");
-    const channelStatsEl = document.getElementById("channelStats");
-    const searchInput = document.getElementById("searchInput");
-    const statusOverlay = document.getElementById("statusOverlay");
-    const statusText = document.getElementById("statusText");
-    const unmuteBanner = document.getElementById("unmuteBanner");
-    const osd = document.getElementById("osd");
-    const osdTitle = document.getElementById("osdTitle");
-    const osdSub = document.getElementById("osdSub");
-    const volBarWrap = document.getElementById("volBarWrap");
-    const volBar = document.getElementById("volBar");
-    const tabAll = document.getElementById("tabAll");
-    const tabCategories = document.getElementById("tabCategories");
-    const categoryBackBar = document.getElementById("categoryBackBar");
-    const activeCategoryTitle = document.getElementById("activeCategoryTitle");
-
-    let hls = null;
-    let currentCountry = "in";
-    let channels = [];
-    let activeChannelId = null;
-    let activeTab = "all"; // "all" | "categories"
-    let selectedCategory = null; // null = showing category list, string = inside a category
-    let currentListItems = []; // holds either channels or categories currently visible
-    let focusedIndex = 0;
-    let isMenuOpen = false;
-    let osdTimer = null;
-    let skipTimer = null;
-    let autoPlayStarted = false;
-
-    video.volume = 0.8;
-
-    // Normalize category string safely
-    function cleanCategory(group) {
-      return group && group.trim() ? group.split(";")[0].trim() : "General";
-    }
-
-    // --- UI Helpers ---
-    function showOSD(title, subtitle = "", showVolume = false) {
-      osdTitle.textContent = title;
-      osdSub.textContent = subtitle;
-      volBarWrap.classList.toggle("hidden", !showVolume);
-      if (showVolume) {
-        volBar.style.width = `${Math.round(video.muted ? 0 : video.volume * 100)}%`;
-      }
-      osd.classList.remove("opacity-0");
-      clearTimeout(osdTimer);
-      osdTimer = setTimeout(() => osd.classList.add("opacity-0"), 2500);
-    }
-
-    function setTab(tab) {
-      activeTab = tab;
-      selectedCategory = null;
-      focusedIndex = 0;
-      searchInput.value = "";
-      searchInput.placeholder = tab === "categories" ? "Search category..." : "Search channel...";
-
-      tabAll.className = tab === "all"
-        ? "py-2 rounded-lg text-xs font-semibold transition bg-white text-black"
-        : "py-2 rounded-lg text-xs font-semibold transition text-zinc-400 hover:text-white";
-
-      tabCategories.className = tab === "categories"
-        ? "py-2 rounded-lg text-xs font-semibold transition bg-white text-black"
-        : "py-2 rounded-lg text-xs font-semibold transition text-zinc-400 hover:text-white";
-
-      renderDrawer();
-      scrollFocusedIntoView();
-    }
-
-    function openCategory(catName) {
-      selectedCategory = catName;
-      focusedIndex = 0;
-      searchInput.value = "";
-      searchInput.placeholder = `Search in ${catName}...`;
-      renderDrawer();
-      scrollFocusedIntoView();
-    }
-
-    function setMenuOpen(open) {
-      isMenuOpen = open;
-      if (open) {
-        channelDrawer.classList.remove("translate-y-full", "md:-translate-x-full");
-        renderDrawer();
-        if (activeTab === "all") {
-          const idx = currentListItems.findIndex((c) => c.id === activeChannelId);
-          if (idx >= 0) focusedIndex = idx;
-          renderDrawer();
-        }
-        scrollFocusedIntoView();
-      } else {
-        channelDrawer.classList.add("translate-y-full", "md:-translate-x-full");
-      }
-    }
-
-    function scrollFocusedIntoView() {
-      const el = channelListEl.querySelector(`[data-idx="${focusedIndex}"]`);
-      if (el) el.scrollIntoView({ block: "nearest", behavior: "smooth" });
-    }
-
-    function updateStats() {
-      const online = channels.filter((c) => c.status === "online").length;
-      const checking = channels.filter((c) => c.status === "checking").length;
-      channelStatsEl.textContent = checking > 0
-        ? `${online} online • checking ${checking} more...`
-        : `${online} online / ${channels.length} total`;
-    }
-
-    // --- Render Drawer (All Channels OR Categories OR Channels inside a Category) ---
-    function renderDrawer() {
-      const query = searchInput.value.trim().toLowerCase();
-      const showingCategoryList = activeTab === "categories" && !selectedCategory;
-
-      categoryBackBar.classList.toggle("hidden", !(activeTab === "categories" && selectedCategory));
-      if (selectedCategory) activeCategoryTitle.textContent = selectedCategory;
-
-      channelListEl.innerHTML = "";
-
-      if (showingCategoryList) {
-        // Build unique category counts
-        const map = new Map();
-        channels.forEach((ch) => {
-          const cat = cleanCategory(ch.group);
-          if (!map.has(cat)) map.set(cat, { name: cat, total: 0, online: 0 });
-          const entry = map.get(cat);
-          entry.total++;
-          if (ch.status === "online") entry.online++;
-        });
-
-        currentListItems = Array.from(map.values())
-          .filter((cat) => cat.name.toLowerCase().includes(query))
-          .sort((a, b) => b.online - a.online || a.name.localeCompare(b.name));
-
-        focusedIndex = Math.min(focusedIndex, Math.max(0, currentListItems.length - 1));
-
-        currentListItems.forEach((cat, idx) => {
-          const isFocused = isMenuOpen && idx === focusedIndex;
-          const item = document.createElement("button");
-          item.dataset.idx = idx;
-
-          item.className = [
-            "w-full text-left px-3.5 py-3 rounded-lg flex items-center justify-between gap-2 transition border hover:bg-zinc-900 text-zinc-100",
-            isFocused ? "ring-2 ring-white bg-zinc-800 border-transparent" : "border-transparent",
-          ].join(" ");
-
-          item.innerHTML = `
-            <div class="min-w-0 flex-1">
-              <div class="text-sm font-medium truncate">${cat.name}</div>
-              <div class="text-[11px] text-zinc-400">${cat.total} channels</div>
-            </div>
-            <div class="flex items-center gap-2 shrink-0">
-              <span class="text-[10px] px-2 py-0.5 rounded-full ${
-                cat.online > 0
-                  ? "bg-emerald-950 text-emerald-400 border border-emerald-800"
-                  : "bg-zinc-900 text-zinc-500"
-              }">
-                ${cat.online} LIVE
-              </span>
-              <span class="text-zinc-500 text-sm">›</span>
-            </div>
-          `;
-
-          item.addEventListener("click", () => openCategory(cat.name));
-          channelListEl.appendChild(item);
-        });
-      } else {
-        // Render Channel List (either All Channels or Filtered by selectedCategory)
-        const order = { online: 0, checking: 1, offline: 2 };
-        currentListItems = channels
-          .filter((c) => {
-            if (selectedCategory && cleanCategory(c.group) !== selectedCategory) return false;
-            return (
-              c.name.toLowerCase().includes(query) ||
-              cleanCategory(c.group).toLowerCase().includes(query)
-            );
-          })
-          .sort((a, b) => order[a.status] - order[b.status] || a.id - b.id);
-
-        focusedIndex = Math.min(focusedIndex, Math.max(0, currentListItems.length - 1));
-
-        currentListItems.forEach((ch, idx) => {
-          const isOnline = ch.status === "online";
-          const isOffline = ch.status === "offline";
-          const isActive = ch.id === activeChannelId;
-          const isFocused = isMenuOpen && idx === focusedIndex;
-
-          const item = document.createElement("button");
-          item.dataset.idx = idx;
-          item.disabled = isOffline;
-
-          item.className = [
-            "w-full text-left px-3 py-2.5 rounded-lg flex items-center justify-between gap-2 transition border",
-            isOffline
-              ? "opacity-35 cursor-not-allowed bg-zinc-900/40 border-transparent text-zinc-500"
-              : "hover:bg-zinc-900 cursor-pointer text-zinc-100",
-            isActive && !isOffline ? "bg-zinc-900 border-zinc-600" : "border-transparent",
-            isFocused ? "ring-2 ring-white bg-zinc-800" : "",
-          ].join(" ");
-
-          item.innerHTML = `
-            <div class="min-w-0 flex-1">
-              <div class="text-sm font-medium truncate">${ch.name}</div>
-              <div class="text-[11px] text-zinc-400 truncate">${cleanCategory(ch.group)}</div>
-            </div>
-            <span class="shrink-0 text-[10px] px-2 py-0.5 rounded-full ${
-              isOnline
-                ? "bg-emerald-950 text-emerald-400 border border-emerald-800"
-                : isOffline
-                ? "bg-zinc-900 text-zinc-500"
-                : "bg-zinc-900 text-amber-400"
-            }">
-              ${isOnline ? "LIVE" : isOffline ? "OFFLINE" : "..."}
-            </span>
-          `;
-
-          if (!isOffline) {
-            item.addEventListener("click", () => {
-              focusedIndex = idx;
-              playChannel(ch);
-              setMenuOpen(false);
-            });
-          }
-
-          channelListEl.appendChild(item);
-        });
-      }
-
-      updateStats();
-    }
-
-    // --- Video Playback (HLS.js + Clean Auto-Skip) ---
-    function playChannel(channel) {
-      if (!channel || channel.status === "offline") return;
-
-      clearTimeout(skipTimer);
-      activeChannelId = channel.id;
-      autoPlayStarted = true;
-      statusOverlay.classList.remove("hidden");
-      statusText.textContent = `Tuning to ${channel.name}...`;
-      showOSD(channel.name, cleanCategory(channel.group));
-      renderDrawer();
-
-      if (hls) {
-        hls.destroy();
-        hls = null;
-      }
-
-      const handleStreamFailure = () => {
-        channel.status = "offline";
-        renderDrawer();
-        statusText.textContent = `${channel.name} unavailable. Switching...`;
-        clearTimeout(skipTimer);
-        skipTimer = setTimeout(() => switchChannel(1), 600);
-      };
-
-      if (Hls.isSupported()) {
-        hls = new Hls({ maxBufferLength: 15, manifestLoadingTimeOut: 6000 });
-        hls.loadSource(channel.url);
-        hls.attachMedia(video);
-
-        hls.on(Hls.Events.MANIFEST_PARSED, () => {
-          statusOverlay.classList.add("hidden");
-          video.play().catch(() => {});
-          if (video.muted) unmuteBanner.classList.remove("hidden");
-        });
-
-        hls.on(Hls.Events.ERROR, (event, data) => {
-          if (data.fatal) handleStreamFailure();
-        });
-      } else if (video.canPlayType("application/vnd.apple.mpegurl")) {
-        video.src = channel.url;
-        video.onloadedmetadata = () => {
-          statusOverlay.classList.add("hidden");
-          video.play().catch(() => {});
-        };
-        video.onerror = handleStreamFailure;
-      }
-    }
-
-    // Switch to Next (+1) or Previous (-1) playable channel
-    function switchChannel(direction) {
-      clearTimeout(skipTimer);
-
-      let playable = channels.filter((c) => c.status === "online");
-      // Fallback if health checks are still running and fewer than 2 are verified yet
-      if (playable.length <= 1) {
-        playable = channels.filter((c) => c.status !== "offline");
-      }
-
-      if (playable.length === 0) {
-        showOSD("No live channels found", "Try switching country");
-        return;
-      }
-
-      const currentIdx = playable.findIndex((c) => c.id === activeChannelId);
-      const nextIdx =
-        currentIdx === -1
-          ? 0
-          : (currentIdx + direction + playable.length) % playable.length;
-
-      playChannel(playable[nextIdx]);
-    }
-
-    // --- Unified Remote & Keyboard Controls ---
-    function handleCommand(action) {
-      if (video.muted && action !== "MUTE") {
-        video.muted = false;
-        unmuteBanner.classList.add("hidden");
-      }
-
-      if (action === "MENU") {
-        setMenuOpen(!isMenuOpen);
-        return;
-      }
-
-      if (action === "MUTE") {
-        video.muted = !video.muted;
-        unmuteBanner.classList.toggle("hidden", !video.muted);
-        showOSD(video.muted ? "Muted" : "Unmuted", "", true);
-        return;
-      }
-
-      if (isMenuOpen) {
-        const showingCategoryList = activeTab === "categories" && !selectedCategory;
-
-        if (action === "UP") {
-          focusedIndex = Math.max(0, focusedIndex - 1);
-          renderDrawer();
-          scrollFocusedIntoView();
-        } else if (action === "DOWN") {
-          focusedIndex = Math.min(currentListItems.length - 1, focusedIndex + 1);
-          renderDrawer();
-          scrollFocusedIntoView();
-        } else if (action === "LEFT") {
-          if (activeTab === "categories" && selectedCategory) {
-            selectedCategory = null;
-            focusedIndex = 0;
-            searchInput.value = "";
-            searchInput.placeholder = "Search category...";
-            renderDrawer();
-            scrollFocusedIntoView();
-          } else if (activeTab === "categories") {
-            setTab("all");
-          }
-        } else if (action === "RIGHT") {
-          if (activeTab === "all") {
-            setTab("categories");
-          } else if (showingCategoryList && currentListItems[focusedIndex]) {
-            openCategory(currentListItems[focusedIndex].name);
-          }
-        } else if (action === "OK") {
-          const selected = currentListItems[focusedIndex];
-          if (!selected) return;
-
-          if (showingCategoryList) {
-            openCategory(selected.name);
-          } else if (selected.status !== "offline") {
-            playChannel(selected);
-            setMenuOpen(false);
-          } else {
-            showOSD("Channel Offline", "Select a live channel");
-          }
-        }
-      } else {
-        // Normal Watching Mode
-        if (action === "UP") {
-          switchChannel(1); // CH+
-        } else if (action === "DOWN") {
-          switchChannel(-1); // CH-
-        } else if (action === "LEFT") {
-          video.volume = Math.max(0, Number((video.volume - 0.1).toFixed(1)));
-          showOSD(`Volume ${Math.round(video.volume * 100)}%`, "", true);
-        } else if (action === "RIGHT") {
-          video.volume = Math.min(1, Number((video.volume + 0.1).toFixed(1)));
-          showOSD(`Volume ${Math.round(video.volume * 100)}%`, "", true);
-        } else if (action === "OK") {
-          setMenuOpen(true);
-        }
-      }
-    }
-
-    // --- Load Playlist ---
-    async function loadCountry(code) {
-      currentCountry = code;
-      autoPlayStarted = false;
-      activeChannelId = null;
-      selectedCategory = null;
-      statusOverlay.classList.remove("hidden");
-      statusText.textContent = "Fetching playlist & checking live streams...";
-
-      const res = await fetch(`/api/channels/${code}`);
-      const data = await res.json();
-      channels = data.channels || [];
-      renderDrawer();
-
-      const firstLive = channels.find((c) => c.status === "online");
-      if (firstLive) playChannel(firstLive);
-    }
-
-    socket.on("channel-status-batch", ({ country, updates }) => {
-      if (country !== currentCountry) return;
-
-      const updateMap = new Map(updates.map((u) => [u.id, u.status]));
-      channels.forEach((ch) => {
-        if (updateMap.has(ch.id)) ch.status = updateMap.get(ch.id);
-      });
-
-      renderDrawer();
-
-      if (!autoPlayStarted) {
-        const firstLive = channels.find((c) => c.status === "online");
-        if (firstLive) playChannel(firstLive);
-      }
-    });
-
-    // --- Socket.io Remote Events ---
-    socket.emit("tv-register");
-
-    socket.on("tv-code", ({ code }) => {
-      document.getElementById("pairCodeDisplay").textContent = code;
-    });
-
-    socket.on("tv-remote-status", ({ connected }) => {
-      document.getElementById("remoteBadge").classList.toggle("hidden", !connected);
-      showOSD(connected ? "Phone Remote Connected" : "Remote Disconnected");
-      if (connected) document.getElementById("pairModal").classList.add("hidden");
-    });
-
-    socket.on("tv-command", ({ action }) => handleCommand(action));
-
-    // --- Keyboard Support ---
-    document.addEventListener("keydown", (e) => {
-      if (document.activeElement === searchInput) {
-        if (e.key === "Escape") searchInput.blur();
-        return;
-      }
-      if (e.key === "ArrowUp") { e.preventDefault(); handleCommand("UP"); }
-      if (e.key === "ArrowDown") { e.preventDefault(); handleCommand("DOWN"); }
-      if (e.key === "ArrowLeft") { e.preventDefault(); handleCommand("LEFT"); }
-      if (e.key === "ArrowRight") { e.preventDefault(); handleCommand("RIGHT"); }
-      if (e.key === "Enter") { e.preventDefault(); handleCommand("OK"); }
-      if (e.key === "m" || e.key === "M") handleCommand("MUTE");
-      if (e.key === "Escape") setMenuOpen(false);
-    });
-
-    // --- UI Listeners ---
-    document.getElementById("menuBtn").addEventListener("click", () => setMenuOpen(!isMenuOpen));
-    document.getElementById("closeDrawerBtn").addEventListener("click", () => setMenuOpen(false));
-    document.getElementById("pairBtn").addEventListener("click", () => document.getElementById("pairModal").classList.remove("hidden"));
-    document.getElementById("closePairModal").addEventListener("click", () => document.getElementById("pairModal").classList.add("hidden"));
-    tabAll.addEventListener("click", () => setTab("all"));
-    tabCategories.addEventListener("click", () => setTab("categories"));
-    document.getElementById("backToCategoriesBtn").addEventListener("click", () => {
-      selectedCategory = null;
-      focusedIndex = 0;
-      searchInput.value = "";
-      searchInput.placeholder = "Search category...";
-      renderDrawer();
-    });
-    searchInput.addEventListener("input", () => { focusedIndex = 0; renderDrawer(); });
-    countrySelect.addEventListener("change", (e) => loadCountry(e.target.value));
-
-    unmuteBanner.addEventListener("click", () => {
-      video.muted = false;
-      unmuteBanner.classList.add("hidden");
-    });
-
-    // --- Init ---
-    (async function init() {
-      const metaRes = await fetch("/api/meta");
-      const meta = await metaRes.json();
-
-      // Use LAN IP locally, and live domain automatically when deployed online
-      const isLocal = ["localhost", "127.0.0.1"].includes(window.location.hostname);
-      document.getElementById("remoteUrlBox").textContent = isLocal
-        ? meta.remoteUrl
-        : `${window.location.origin}/remote`;
-
-      countrySelect.innerHTML = meta.countries
-        .map((c) => `<option value="${c.code}">${c.name}</option>`)
-        .join("");
-
-      loadCountry("in");
-    })();
-  </script>
 </body>
 </html>
