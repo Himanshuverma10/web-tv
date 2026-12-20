@@ -34,7 +34,7 @@
   <div id="stage" class="relative flex-1 bg-black flex items-center justify-center overflow-hidden">
     <video id="tvPlayer" class="w-full h-full object-contain cursor-pointer" playsinline autoplay muted></video>
 
-    <!-- Unmute Prompt (Required due to browser autoplay policies) -->
+    <!-- Unmute Prompt -->
     <button
       id="unmuteBanner"
       type="button"
@@ -81,6 +81,22 @@
         <span id="remoteBadge" class="hidden text-xs bg-emerald-950 text-emerald-300 border border-emerald-800 px-2.5 py-1.5 rounded-lg">
           Remote Paired
         </span>
+
+        <button
+          id="fullscreenBtn"
+          type="button"
+          class="bg-zinc-900/90 hover:bg-zinc-800 border border-zinc-700 px-3 py-2 rounded-lg text-sm font-medium flex items-center gap-1.5 transition"
+          title="Toggle Fullscreen (F)"
+        >
+          <svg id="fsIconEnter" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3" />
+          </svg>
+          <svg id="fsIconExit" class="w-4 h-4 hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M8 3v3a2 2 0 0 1-2 2H3m18 0h-3a2 2 0 0 1-2-2V3m0 18v-3a2 2 0 0 1 2-2h3M3 16h3a2 2 0 0 1 2 2v3" />
+          </svg>
+          <span id="fsLabel" class="hidden sm:inline">Fullscreen</span>
+        </button>
+
         <button
           id="pairBtn"
           type="button"
@@ -91,7 +107,7 @@
       </div>
     </header>
 
-    <!-- On-Screen Display (Channel / Volume Toast) -->
+    <!-- On-Screen Display -->
     <div id="osd" class="pointer-events-none opacity-0 transition-opacity duration-200 absolute bottom-6 left-6 bg-zinc-950/90 border border-zinc-800 px-4 py-3 rounded-xl z-30 min-w-[220px]">
       <div id="osdTitle" class="text-sm font-semibold text-white"></div>
       <div id="osdSub" class="text-xs text-zinc-400 mt-0.5"></div>
@@ -101,7 +117,7 @@
     </div>
   </div>
 
-  <!-- Channel & Category Drawer (Bottom Sheet on Mobile, Side Drawer on Desktop) -->
+  <!-- Channel & Category Drawer -->
   <aside
     id="channelDrawer"
     class="fixed z-40 bg-zinc-950/95 backdrop-blur border-zinc-800 transition-transform duration-200 flex flex-col
@@ -130,10 +146,10 @@
 
     <!-- Back Bar (Visible inside a selected category) -->
     <div id="categoryBackBar" class="hidden px-3 py-2.5 border-b border-zinc-800 bg-zinc-900/80 flex items-center justify-between">
-      <button id="backToCategoriesBtn" type="button" class="text-xs font-medium text-zinc-200 hover:text-white flex items-center gap-1.5">
+      <button id="backToCategoriesBtn" type="button" class="text-xs font-medium text-zinc-200 hover:text-white flex items-center gap-1.5 px-2 py-1 rounded-md transition">
         <span>←</span> Back to Categories
       </button>
-      <span id="activeCategoryTitle" class="text-xs text-zinc-400 truncate max-w-[130px]"></span>
+      <span id="activeCategoryTitle" class="text-xs text-zinc-400 truncate max-w-[120px]"></span>
     </div>
 
     <!-- Search Input -->
@@ -142,7 +158,7 @@
         id="searchInput"
         type="text"
         placeholder="Search channel..."
-        class="w-full bg-zinc-900 border border-zinc-800 rounded-lg px-3 py-2 text-sm text-white placeholder-zinc-500 outline-none focus:border-zinc-600"
+        class="w-full bg-zinc-900 border border-zinc-800 rounded-lg px-3 py-2 text-sm text-white placeholder-zinc-500 outline-none transition"
       />
     </div>
 
@@ -165,8 +181,8 @@
       </div>
 
       <p class="text-[11px] text-zinc-500 mt-4 leading-relaxed">
-        Watching: ▲▼ Channel • ◀▶ Volume<br />
-        Menu: ▲▼ Browse • ◀▶ Tabs / Back • OK Select
+        Watching: ▲▼ Channel • ◀▶ Volume • F Fullscreen<br />
+        Menu: ▲▼ Tabs / Search / Channels • ◀▶ Switch • OK Select
       </p>
 
       <button id="closePairModal" type="button" class="mt-5 w-full bg-zinc-800 hover:bg-zinc-700 text-white text-sm py-2.5 rounded-lg font-medium transition">
@@ -180,6 +196,7 @@
 
     // --- DOM Elements ---
     const video = document.getElementById("tvPlayer");
+    const topBar = document.getElementById("topBar");
     const countrySelect = document.getElementById("countrySelect");
     const channelDrawer = document.getElementById("channelDrawer");
     const channelListEl = document.getElementById("channelList");
@@ -197,6 +214,7 @@
     const tabAll = document.getElementById("tabAll");
     const tabCategories = document.getElementById("tabCategories");
     const categoryBackBar = document.getElementById("categoryBackBar");
+    const backToCategoriesBtn = document.getElementById("backToCategoriesBtn");
     const activeCategoryTitle = document.getElementById("activeCategoryTitle");
     const remoteBadge = document.getElementById("remoteBadge");
     const pairModal = document.getElementById("pairModal");
@@ -207,9 +225,11 @@
     let channels = [];
     let activeChannelId = null;
     let activeTab = "all";         // "all" | "categories"
-    let selectedCategory = null;   // null = category index, string = channels inside category
-    let currentListItems = [];     // visible channels or category objects
+    let selectedCategory = null;   // null = category list, string = channels inside category
+    let currentListItems = [];
     let focusedIndex = 0;
+    let focusZone = "list";        // "tabs" | "back" | "search" | "list"
+    let tabFocusIndex = 0;         // 0 = All Channels, 1 = Categories
     let isMenuOpen = false;
     let autoPlayStarted = false;
     let osdTimer = null;
@@ -229,6 +249,10 @@
 
     function cleanCategory(group) {
       return group && group.trim() ? group.split(";")[0].trim() : "General";
+    }
+
+    function isBackBarVisible() {
+      return activeTab === "categories" && Boolean(selectedCategory);
     }
 
     function setStatusOverlay(visible, message = "", showSpinner = true) {
@@ -259,43 +283,157 @@
     }
 
     function scrollFocusedIntoView() {
+      if (focusZone !== "list") return;
       const target = channelListEl.querySelector(`[data-idx="${focusedIndex}"]`);
       if (target) target.scrollIntoView({ block: "nearest", behavior: "smooth" });
     }
 
     function updateStats() {
       const online = channels.filter((c) => c.status === "online").length;
+      const tryCount = channels.filter((c) => c.status === "unverified").length;
       const checking = channels.filter((c) => c.status === "checking").length;
 
-      channelStatsEl.textContent =
-        checking > 0
-          ? `${online} online • checking ${checking} more...`
-          : `${online} online / ${channels.length} total`;
+      if (checking > 0) {
+        channelStatsEl.textContent = `${online} live • checking ${checking} more...`;
+      } else if (tryCount > 0) {
+        channelStatsEl.textContent = `${online} live • ${tryCount} try • ${channels.length} total`;
+      } else {
+        channelStatsEl.textContent = `${online} live / ${channels.length} total`;
+      }
+    }
+
+    // --- Fullscreen Helpers ---
+    function isFullscreenActive() {
+      return Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+    }
+
+    function updateFullscreenUI() {
+      const active = isFullscreenActive();
+      document.getElementById("fsIconEnter").classList.toggle("hidden", active);
+      document.getElementById("fsIconExit").classList.toggle("hidden", !active);
+      document.getElementById("fsLabel").textContent = active ? "Exit Full" : "Fullscreen";
+    }
+
+    async function toggleFullscreen({ fromRemote = false } = {}) {
+      const target = document.documentElement;
+
+      try {
+        if (isFullscreenActive()) {
+          if (document.exitFullscreen) {
+            await document.exitFullscreen();
+          } else if (document.webkitExitFullscreen) {
+            document.webkitExitFullscreen();
+          }
+        } else {
+          if (target.requestFullscreen) {
+            await target.requestFullscreen();
+          } else if (target.webkitRequestFullscreen) {
+            target.webkitRequestFullscreen();
+          } else {
+            throw new Error("Fullscreen API unavailable");
+          }
+        }
+      } catch {
+        if (fromRemote) {
+          // Fallback when browser blocks fullscreen from a remote socket event
+          topBar.classList.toggle("hidden");
+          const hidden = topBar.classList.contains("hidden");
+          showOSD(
+            hidden ? "Clean View Enabled" : "Controls Visible",
+            "Press F or click Fullscreen on TV for true fullscreen"
+          );
+        } else {
+          showOSD("Fullscreen unavailable", "Try pressing F11 or using Chrome/Edge");
+        }
+      }
+    }
+
+    // --- Menu Focus Management (Tabs ↔ Back ↔ Search ↔ List) ---
+    function updateFocusUI() {
+      const tabFocusRing = "ring-2 ring-emerald-400 ring-offset-2 ring-offset-zinc-950";
+      const tabActiveBase = "py-2 rounded-lg text-xs font-semibold transition bg-white text-black";
+      const tabIdleBase = "py-2 rounded-lg text-xs font-semibold transition text-zinc-400 hover:text-white";
+
+      const allFocused = isMenuOpen && focusZone === "tabs" && tabFocusIndex === 0;
+      const catFocused = isMenuOpen && focusZone === "tabs" && tabFocusIndex === 1;
+
+      tabAll.className = `${activeTab === "all" ? tabActiveBase : tabIdleBase}${allFocused ? ` ${tabFocusRing}` : ""}`;
+      tabCategories.className = `${activeTab === "categories" ? tabActiveBase : tabIdleBase}${catFocused ? ` ${tabFocusRing}` : ""}`;
+
+      backToCategoriesBtn.className = [
+        "text-xs font-medium text-zinc-200 hover:text-white flex items-center gap-1.5 px-2 py-1 rounded-md transition",
+        isMenuOpen && focusZone === "back" ? "ring-2 ring-emerald-400 bg-zinc-800" : "",
+      ].join(" ");
+
+      searchInput.className = [
+        "w-full bg-zinc-900 border rounded-lg px-3 py-2 text-sm text-white placeholder-zinc-500 outline-none transition",
+        isMenuOpen && focusZone === "search"
+          ? "border-emerald-500 ring-2 ring-emerald-400"
+          : "border-zinc-800 focus:border-zinc-600",
+      ].join(" ");
+    }
+
+    function moveFocusTo(zone) {
+      focusZone = zone;
+
+      if (zone === "tabs") {
+        tabFocusIndex = activeTab === "categories" ? 1 : 0;
+      }
+
+      if (zone === "search") {
+        searchInput.focus({ preventScroll: true });
+      } else if (document.activeElement === searchInput) {
+        searchInput.blur();
+      }
+
+      updateFocusUI();
+      renderDrawer();
+      if (zone === "list") scrollFocusedIntoView();
     }
 
     // --- Navigation & Drawer ---
-    function setTab(tab) {
+    function setTab(tab, { keepFocusOnTabs = false } = {}) {
       activeTab = tab;
+      tabFocusIndex = tab === "categories" ? 1 : 0;
       selectedCategory = null;
       focusedIndex = 0;
       searchInput.value = "";
       searchInput.placeholder = tab === "categories" ? "Search category..." : "Search channel...";
 
-      const activeClass = "py-2 rounded-lg text-xs font-semibold transition bg-white text-black";
-      const idleClass = "py-2 rounded-lg text-xs font-semibold transition text-zinc-400 hover:text-white";
+      if (keepFocusOnTabs) {
+        focusZone = "tabs";
+        if (document.activeElement === searchInput) searchInput.blur();
+      } else {
+        focusZone = "list";
+      }
 
-      tabAll.className = tab === "all" ? activeClass : idleClass;
-      tabCategories.className = tab === "categories" ? activeClass : idleClass;
-
+      updateFocusUI();
       renderDrawer();
-      scrollFocusedIntoView();
+      if (!keepFocusOnTabs) scrollFocusedIntoView();
     }
 
     function openCategory(categoryName) {
       selectedCategory = categoryName;
       focusedIndex = 0;
+      focusZone = "list";
       searchInput.value = "";
       searchInput.placeholder = `Search in ${categoryName}...`;
+      if (document.activeElement === searchInput) searchInput.blur();
+
+      updateFocusUI();
+      renderDrawer();
+      scrollFocusedIntoView();
+    }
+
+    function goBackToCategories() {
+      selectedCategory = null;
+      focusedIndex = 0;
+      focusZone = "list";
+      searchInput.value = "";
+      searchInput.placeholder = "Search category...";
+      if (document.activeElement === searchInput) searchInput.blur();
+
+      updateFocusUI();
       renderDrawer();
       scrollFocusedIntoView();
     }
@@ -304,6 +442,9 @@
       isMenuOpen = open;
 
       if (open) {
+        topBar.classList.remove("hidden");
+        focusZone = "list";
+        tabFocusIndex = activeTab === "categories" ? 1 : 0;
         channelDrawer.classList.remove("translate-y-full", "md:-translate-x-full");
         renderDrawer();
 
@@ -312,9 +453,12 @@
           if (activeIdx >= 0) focusedIndex = activeIdx;
           renderDrawer();
         }
+        updateFocusUI();
         scrollFocusedIntoView();
       } else {
+        if (document.activeElement === searchInput) searchInput.blur();
         channelDrawer.classList.add("translate-y-full", "md:-translate-x-full");
+        updateFocusUI();
       }
     }
 
@@ -323,7 +467,7 @@
       const showingCategories = activeTab === "categories" && !selectedCategory;
       const previousScrollTop = channelListEl.scrollTop;
 
-      categoryBackBar.classList.toggle("hidden", !(activeTab === "categories" && selectedCategory));
+      categoryBackBar.classList.toggle("hidden", !isBackBarVisible());
       if (selectedCategory) activeCategoryTitle.textContent = selectedCategory;
 
       channelListEl.innerHTML = "";
@@ -334,21 +478,23 @@
         channels.forEach((ch) => {
           const cat = cleanCategory(ch.group);
           if (!categoryMap.has(cat)) {
-            categoryMap.set(cat, { name: cat, total: 0, online: 0 });
+            categoryMap.set(cat, { name: cat, total: 0, playable: 0 });
           }
           const entry = categoryMap.get(cat);
           entry.total += 1;
-          if (ch.status === "online") entry.online += 1;
+          if (ch.status === "online" || ch.status === "unverified") {
+            entry.playable += 1;
+          }
         });
 
         currentListItems = Array.from(categoryMap.values())
           .filter((cat) => cat.name.toLowerCase().includes(query))
-          .sort((a, b) => b.online - a.online || a.name.localeCompare(b.name));
+          .sort((a, b) => b.playable - a.playable || a.name.localeCompare(b.name));
 
         focusedIndex = Math.min(focusedIndex, Math.max(0, currentListItems.length - 1));
 
         currentListItems.forEach((cat, idx) => {
-          const isFocused = isMenuOpen && idx === focusedIndex;
+          const isFocused = isMenuOpen && focusZone === "list" && idx === focusedIndex;
           const item = document.createElement("button");
           item.type = "button";
           item.dataset.idx = idx;
@@ -359,7 +505,7 @@
           ].join(" ");
 
           const badgeClass =
-            cat.online > 0
+            cat.playable > 0
               ? "bg-emerald-950 text-emerald-400 border border-emerald-800"
               : "bg-zinc-900 text-zinc-500";
 
@@ -369,7 +515,7 @@
               <div class="text-[11px] text-zinc-400">${cat.total} channels</div>
             </div>
             <div class="flex items-center gap-2 shrink-0">
-              <span class="text-[10px] px-2 py-0.5 rounded-full ${badgeClass}">${cat.online} LIVE</span>
+              <span class="text-[10px] px-2 py-0.5 rounded-full ${badgeClass}">${cat.playable} OPEN</span>
               <span class="text-zinc-500 text-sm">›</span>
             </div>
           `;
@@ -378,7 +524,7 @@
           channelListEl.appendChild(item);
         });
       } else {
-        const sortOrder = { online: 0, checking: 1, offline: 2 };
+        const sortOrder = { online: 0, checking: 1, unverified: 2, offline: 3 };
 
         currentListItems = channels
           .filter((ch) => {
@@ -386,15 +532,16 @@
             if (selectedCategory && cat !== selectedCategory) return false;
             return ch.name.toLowerCase().includes(query) || cat.toLowerCase().includes(query);
           })
-          .sort((a, b) => sortOrder[a.status] - sortOrder[b.status] || a.id - b.id);
+          .sort((a, b) => (sortOrder[a.status] ?? 3) - (sortOrder[b.status] ?? 3) || a.id - b.id);
 
         focusedIndex = Math.min(focusedIndex, Math.max(0, currentListItems.length - 1));
 
         currentListItems.forEach((ch, idx) => {
           const isOnline = ch.status === "online";
+          const isUnverified = ch.status === "unverified";
           const isOffline = ch.status === "offline";
           const isActive = ch.id === activeChannelId;
-          const isFocused = isMenuOpen && idx === focusedIndex;
+          const isFocused = isMenuOpen && focusZone === "list" && idx === focusedIndex;
 
           const item = document.createElement("button");
           item.type = "button";
@@ -412,11 +559,19 @@
 
           const badgeClass = isOnline
             ? "bg-emerald-950 text-emerald-400 border border-emerald-800"
+            : isUnverified
+            ? "bg-sky-950 text-sky-300 border border-sky-800"
             : isOffline
             ? "bg-zinc-900 text-zinc-500"
             : "bg-zinc-900 text-amber-400";
 
-          const badgeLabel = isOnline ? "LIVE" : isOffline ? "OFFLINE" : "...";
+          const badgeLabel = isOnline
+            ? "LIVE"
+            : isUnverified
+            ? "TRY"
+            : isOffline
+            ? "OFFLINE"
+            : "...";
 
           item.innerHTML = `
             <div class="min-w-0 flex-1">
@@ -429,6 +584,7 @@
           if (!isOffline) {
             item.addEventListener("click", () => {
               focusedIndex = idx;
+              focusZone = "list";
               playChannel(ch);
               setMenuOpen(false);
             });
@@ -449,7 +605,7 @@
       updateStats();
     }
 
-    // --- Video Playback (HLS.js + Safe Auto-Skip) ---
+    // --- Video Playback ---
     function destroyPlayer() {
       if (hls) {
         hls.destroy();
@@ -484,7 +640,7 @@
       };
 
       if (Hls.isSupported()) {
-        hls = new Hls({ maxBufferLength: 15, manifestLoadingTimeOut: 6000 });
+        hls = new Hls({ maxBufferLength: 15, manifestLoadingTimeOut: 7000 });
         hls.loadSource(channel.url);
         hls.attachMedia(video);
 
@@ -516,7 +672,6 @@
       clearTimeout(skipTimer);
 
       let playable = channels.filter((c) => c.status === "online");
-      // Fallback while initial health checks are still finishing
       if (playable.length <= 1) {
         playable = channels.filter((c) => c.status !== "offline");
       }
@@ -539,8 +694,13 @@
 
     // --- Unified Remote & Keyboard Controls ---
     function handleCommand(action) {
-      if (video.muted && action !== "MUTE") {
+      if (video.muted && action !== "MUTE" && action !== "FULLSCREEN") {
         unmuteAudio();
+      }
+
+      if (action === "FULLSCREEN") {
+        toggleFullscreen({ fromRemote: true });
+        return;
       }
 
       if (action === "MENU") {
@@ -558,22 +718,63 @@
       if (isMenuOpen) {
         const showingCategories = activeTab === "categories" && !selectedCategory;
 
+        if (focusZone === "tabs") {
+          if (action === "LEFT") {
+            setTab("all", { keepFocusOnTabs: true });
+          } else if (action === "RIGHT") {
+            setTab("categories", { keepFocusOnTabs: true });
+          } else if (action === "DOWN") {
+            moveFocusTo(isBackBarVisible() ? "back" : "search");
+          } else if (action === "OK") {
+            moveFocusTo(currentListItems.length > 0 ? "list" : "search");
+          }
+          return;
+        }
+
+        if (focusZone === "back") {
+          if (action === "UP") {
+            moveFocusTo("tabs");
+          } else if (action === "DOWN") {
+            moveFocusTo("search");
+          } else if (action === "OK" || action === "LEFT") {
+            goBackToCategories();
+          }
+          return;
+        }
+
+        if (focusZone === "search") {
+          if (action === "UP") {
+            moveFocusTo(isBackBarVisible() ? "back" : "tabs");
+          } else if (action === "DOWN") {
+            if (currentListItems.length > 0) {
+              focusedIndex = 0;
+              moveFocusTo("list");
+            }
+          } else if (action === "OK") {
+            searchInput.focus({ preventScroll: true });
+            showOSD("Search Focused", "Type on TV keyboard, press ▼ for results");
+          }
+          return;
+        }
+
+        // focusZone === "list"
         if (action === "UP") {
-          focusedIndex = Math.max(0, focusedIndex - 1);
-          renderDrawer();
-          scrollFocusedIntoView();
-        } else if (action === "DOWN") {
-          focusedIndex = Math.min(Math.max(0, currentListItems.length - 1), focusedIndex + 1);
-          renderDrawer();
-          scrollFocusedIntoView();
-        } else if (action === "LEFT") {
-          if (activeTab === "categories" && selectedCategory) {
-            selectedCategory = null;
-            focusedIndex = 0;
-            searchInput.value = "";
-            searchInput.placeholder = "Search category...";
+          if (currentListItems.length === 0 || focusedIndex <= 0) {
+            moveFocusTo("search");
+          } else {
+            focusedIndex -= 1;
             renderDrawer();
             scrollFocusedIntoView();
+          }
+        } else if (action === "DOWN") {
+          if (currentListItems.length > 0) {
+            focusedIndex = Math.min(currentListItems.length - 1, focusedIndex + 1);
+            renderDrawer();
+            scrollFocusedIntoView();
+          }
+        } else if (action === "LEFT") {
+          if (activeTab === "categories" && selectedCategory) {
+            goBackToCategories();
           } else if (activeTab === "categories") {
             setTab("all");
           }
@@ -593,7 +794,7 @@
             playChannel(selected);
             setMenuOpen(false);
           } else {
-            showOSD("Channel Offline", "Select a live channel");
+            showOSD("Channel Offline", "Select a live or TRY channel");
           }
         }
         return;
@@ -645,8 +846,15 @@
         const firstLive = channels.find((c) => c.status === "online");
         if (firstLive) {
           playChannel(firstLive);
-        } else if (channels.every((c) => c.status === "offline")) {
-          setStatusOverlay(true, "All streams appear offline right now. Try another country.", false);
+        } else if (channels.every((c) => c.status !== "checking")) {
+          const hasTry = channels.some((c) => c.status === "unverified");
+          setStatusOverlay(
+            true,
+            hasTry
+              ? "No server-verified live streams right now. Open Menu to test TRY channels."
+              : "All streams appear offline right now. Try another country.",
+            false
+          );
         }
       } catch {
         if (code !== currentCountry) return;
@@ -686,16 +894,35 @@
         const firstLive = channels.find((c) => c.status === "online");
         if (firstLive) {
           playChannel(firstLive);
-        } else if (channels.length > 0 && channels.every((c) => c.status === "offline")) {
-          setStatusOverlay(true, "All streams appear offline right now. Try another country.", false);
+        } else if (channels.length > 0 && channels.every((c) => c.status !== "checking")) {
+          const hasTry = channels.some((c) => c.status === "unverified");
+          setStatusOverlay(
+            true,
+            hasTry
+              ? "No server-verified live streams right now. Open Menu to test TRY channels."
+              : "All streams appear offline right now. Try another country.",
+            false
+          );
         }
       }
     });
 
-    // --- Keyboard Controls (Optional, Remote-Free Use) ---
+    // --- Keyboard Controls ---
     document.addEventListener("keydown", (e) => {
       if (document.activeElement === searchInput) {
-        if (e.key === "Escape") searchInput.blur();
+        if (e.key === "ArrowUp") {
+          e.preventDefault();
+          moveFocusTo(isBackBarVisible() ? "back" : "tabs");
+        } else if (e.key === "ArrowDown" || e.key === "Enter") {
+          e.preventDefault();
+          if (currentListItems.length > 0) {
+            focusedIndex = 0;
+            moveFocusTo("list");
+          }
+        } else if (e.key === "Escape") {
+          searchInput.blur();
+          moveFocusTo("list");
+        }
         return;
       }
 
@@ -705,6 +932,7 @@
       if (e.key === "ArrowRight") { e.preventDefault(); handleCommand("RIGHT"); }
       if (e.key === "Enter") { e.preventDefault(); handleCommand("OK"); }
       if (e.key === "m" || e.key === "M") handleCommand("MUTE");
+      if (e.key === "f" || e.key === "F") toggleFullscreen({ fromRemote: false });
       if (e.key === "Escape") {
         setMenuOpen(false);
         pairModal.classList.add("hidden");
@@ -714,6 +942,10 @@
     // --- UI Event Listeners ---
     document.getElementById("menuBtn").addEventListener("click", () => setMenuOpen(!isMenuOpen));
     document.getElementById("closeDrawerBtn").addEventListener("click", () => setMenuOpen(false));
+    document.getElementById("fullscreenBtn").addEventListener("click", () => toggleFullscreen({ fromRemote: false }));
+    document.addEventListener("fullscreenchange", updateFullscreenUI);
+    document.addEventListener("webkitfullscreenchange", updateFullscreenUI);
+
     document.getElementById("pairBtn").addEventListener("click", () => pairModal.classList.remove("hidden"));
     document.getElementById("closePairModal").addEventListener("click", () => pairModal.classList.add("hidden"));
     pairModal.addEventListener("click", (e) => {
@@ -722,12 +954,14 @@
 
     tabAll.addEventListener("click", () => setTab("all"));
     tabCategories.addEventListener("click", () => setTab("categories"));
-    document.getElementById("backToCategoriesBtn").addEventListener("click", () => {
-      selectedCategory = null;
-      focusedIndex = 0;
-      searchInput.value = "";
-      searchInput.placeholder = "Search category...";
-      renderDrawer();
+    backToCategoriesBtn.addEventListener("click", goBackToCategories);
+
+    searchInput.addEventListener("focus", () => {
+      if (focusZone !== "search") {
+        focusZone = "search";
+        updateFocusUI();
+        renderDrawer();
+      }
     });
 
     searchInput.addEventListener("input", () => {

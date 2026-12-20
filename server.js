@@ -9,36 +9,37 @@ const server = http.createServer(app);
 const io = new Server(server);
 
 const PORT = process.env.PORT || 3000;
-const HEALTH_CHECK_INTERVAL_MS = 15 * 60 * 1000; // Re-check every 15 minutes
-const STREAM_TIMEOUT_MS = 4000;
-const HEALTH_CHECK_BATCH_SIZE = 15;
+const HEALTH_CHECK_INTERVAL_MS = 15 * 60 * 1000;
+const STREAM_TIMEOUT_MS = 6000;
+const HEALTH_CHECK_BATCH_SIZE = 20;
+const ALLOW_HTTP_STREAMS = process.env.ALLOW_HTTP === "true";
 
 // Official iptv-org playlists
 const PLAYLISTS = {
   in: {
     name: "India",
     url: "https://iptv-org.github.io/iptv/countries/in.m3u",
-    limit: 250,
+    limit: 1000,
   },
   global: {
-    name: "Global (Top 200)",
+    name: "Global (Top 600)",
     url: "https://iptv-org.github.io/iptv/index.m3u",
-    limit: 200,
+    limit: 600,
   },
   us: {
     name: "USA",
     url: "https://iptv-org.github.io/iptv/countries/us.m3u",
-    limit: 200,
+    limit: 500,
   },
   uk: {
     name: "UK",
     url: "https://iptv-org.github.io/iptv/countries/uk.m3u",
-    limit: 150,
+    limit: 300,
   },
   jp: {
     name: "Japan",
     url: "https://iptv-org.github.io/iptv/countries/jp.m3u",
-    limit: 150,
+    limit: 300,
   },
 };
 
@@ -97,11 +98,24 @@ function parseM3U(m3uText, limit) {
         logo: logoMatch ? logoMatch[1] : "",
         group: cleanGroup,
         url: "",
-        status: "checking", // "online" | "offline" | "checking"
+        userAgent: "",
+        referrer: "",
+        status: "checking", // "online" | "unverified" | "offline" | "checking"
       };
+    } else if (line.startsWith("#EXTVLCOPT:") && current) {
+      const opt = line.slice("#EXTVLCOPT:".length);
+      if (opt.startsWith("http-user-agent=")) {
+        current.userAgent = opt.slice("http-user-agent=".length).trim();
+      } else if (opt.startsWith("http-referrer=")) {
+        current.referrer = opt.slice("http-referrer=".length).trim();
+      }
     } else if (!line.startsWith("#") && current) {
-      // Keep only HTTPS HLS (.m3u8) streams so deployed HTTPS sites avoid mixed-content blocks
-      if (line.startsWith("https://") && line.includes(".m3u8")) {
+      const isHttps = line.startsWith("https://");
+      const isHttp = ALLOW_HTTP_STREAMS && line.startsWith("http://");
+      const isDash = line.toLowerCase().includes(".mpd");
+
+      // Keep HTTPS HLS streams (including redirect links without .m3u8 in the URL)
+      if ((isHttps || isHttp) && !isDash) {
         current.url = line;
         channels.push(current);
       }
@@ -115,17 +129,30 @@ function parseM3U(m3uText, limit) {
 }
 
 // Verify stream responds with a valid M3U8 header without downloading large payloads
-async function checkStreamStatus(url) {
+async function checkStreamStatus(channel) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), STREAM_TIMEOUT_MS);
 
+  const headers = {
+    "User-Agent": channel.userAgent || "Mozilla/5.0",
+    Accept: "*/*",
+  };
+  if (channel.referrer) {
+    headers.Referer = channel.referrer;
+  }
+
   try {
-    const res = await fetch(url, {
+    const res = await fetch(channel.url, {
       method: "GET",
       signal: controller.signal,
-      headers: { "User-Agent": "Mozilla/5.0" },
+      headers,
     });
 
+    // Cloud server IPs often hit 403 on geo-blocked or hotlink-protected streams
+    if (res.status === 403) {
+      await res.body?.cancel().catch(() => {});
+      return "unverified";
+    }
     if (!res.ok || !res.body) return "offline";
 
     const reader = res.body.getReader();
@@ -164,7 +191,8 @@ async function runHealthCheck(countryCode) {
 
     const updates = await Promise.all(
       batch.map(async (channel) => {
-        const status = await checkStreamStatus(channel.url);
+        // Purana: const status = await checkStreamStatus(channel.url);
+        const status = await checkStreamStatus(channel);
         channel.status = status;
         return { id: channel.id, status };
       })
